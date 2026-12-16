@@ -10,7 +10,7 @@ use cosmic_comp_config::AppearanceConfig;
 use cosmic_settings_config::shortcuts::action::ResizeDirection;
 use keyframe::{
     ease,
-    functions::{EaseInOutCubic, EaseOutCubic},
+    functions::EaseOutCubic,
 };
 use smallvec::SmallVec;
 use smithay::{
@@ -52,8 +52,9 @@ use crate::{
 mod grabs;
 pub use self::grabs::*;
 
-pub const ANIMATION_DURATION: Duration = Duration::from_millis(200);
-pub const MINIMIZE_ANIMATION_DURATION: Duration = Duration::from_millis(320);
+pub const ANIMATION_DURATION: Duration = Duration::from_millis(220);
+pub const OPEN_ANIMATION_DURATION: Duration = Duration::from_millis(220);
+pub const MINIMIZE_ANIMATION_DURATION: Duration = Duration::from_millis(260);
 const SHAKE_ANIMATION_DURATION: Duration = Duration::from_millis(320);
 const SHAKE_AMPLITUDE: f32 = 10.0;
 
@@ -71,6 +72,11 @@ pub struct FloatingLayout {
 
 #[derive(Debug)]
 enum Animation {
+    Open {
+        start: Instant,
+        previous_geometry: Rectangle<i32, Local>,
+        target_geometry: Rectangle<i32, Local>,
+    },
     Tiled {
         start: Instant,
         previous_geometry: Rectangle<i32, Local>,
@@ -94,6 +100,7 @@ enum Animation {
 impl Animation {
     fn start(&self) -> &Instant {
         match self {
+            Animation::Open { start, .. } => start,
             Animation::Tiled { start, .. } => start,
             Animation::Minimize { start, .. } => start,
             Animation::Unminimize { start, .. } => start,
@@ -104,13 +111,21 @@ impl Animation {
     fn alpha(&self) -> f32 {
         match self {
             Animation::Tiled { .. } | Animation::Shake { .. } => 1.0,
+            Animation::Open { start, .. } => {
+                let percentage = Instant::now()
+                    .duration_since(*start)
+                    .min(OPEN_ANIMATION_DURATION)
+                    .as_secs_f32()
+                    / OPEN_ANIMATION_DURATION.as_secs_f32();
+                ease(EaseOutCubic, 0.0, 1.0, percentage)
+            }
             Animation::Minimize { start, .. } => {
                 let percentage = Instant::now()
                     .duration_since(*start)
                     .min(MINIMIZE_ANIMATION_DURATION)
                     .as_secs_f32()
                     / MINIMIZE_ANIMATION_DURATION.as_secs_f32();
-                1.0 - ((percentage - 0.5).max(0.0) * 2.0)
+                ease(EaseOutCubic, 1.0, 0.0, percentage)
             }
             Animation::Unminimize { start, .. } => {
                 let percentage = Instant::now()
@@ -118,13 +133,16 @@ impl Animation {
                     .min(MINIMIZE_ANIMATION_DURATION)
                     .as_secs_f32()
                     / MINIMIZE_ANIMATION_DURATION.as_secs_f32();
-                (percentage * 2.0).min(1.0)
+                ease(EaseOutCubic, 0.0, 1.0, percentage)
             }
         }
     }
 
     fn previous_geometry(&self) -> &Rectangle<i32, Local> {
         match self {
+            Animation::Open {
+                previous_geometry, ..
+            } => previous_geometry,
             Animation::Tiled {
                 previous_geometry, ..
             } => previous_geometry,
@@ -161,6 +179,9 @@ impl Animation {
                 geometry.loc.x += offset;
                 return geometry;
             }
+            Animation::Open {
+                target_geometry, ..
+            } => (OPEN_ANIMATION_DURATION, *target_geometry),
             Animation::Minimize {
                 target_geometry, ..
             }
@@ -185,7 +206,7 @@ impl Animation {
             now.duration_since(start).min(duration).as_secs_f64() / duration.as_secs_f64();
 
         ease(
-            EaseInOutCubic,
+            EaseOutCubic,
             EaseRectangle(previous_rect),
             EaseRectangle(target_rect),
             progress,
@@ -409,7 +430,8 @@ impl FloatingLayout {
                     } => {
                         *target_geometry = geometry;
                     }
-                    Animation::Minimize { .. }
+                    Animation::Open { .. }
+                    | Animation::Minimize { .. }
                     | Animation::Tiled { .. }
                     | Animation::Shake { .. } => {}
                 }
@@ -660,6 +682,24 @@ impl FloatingLayout {
                 Animation::Tiled {
                     start: Instant::now(),
                     previous_geometry,
+                },
+            );
+        } else if win_geo.size.w > 0 && win_geo.size.h > 0 {
+            let target_geometry = Rectangle::new(position, win_geo.size);
+            let start_w = ((win_geo.size.w as f32 * 0.92).round() as i32).max(1);
+            let start_h = ((win_geo.size.h as f32 * 0.92).round() as i32).max(1);
+            let start_x = position.x + (win_geo.size.w - start_w) / 2;
+            let start_y = position.y + (win_geo.size.h - start_h) / 2 + 8;
+            let previous_geometry = Rectangle::new(
+                Point::<i32, Local>::from((start_x, start_y)),
+                Size::<i32, Local>::from((start_w, start_h)),
+            );
+            self.animations.insert(
+                mapped.clone(),
+                Animation::Open {
+                    start: Instant::now(),
+                    previous_geometry,
+                    target_geometry,
                 },
             );
         }
@@ -1467,6 +1507,7 @@ impl FloatingLayout {
         let was_empty = self.animations.is_empty();
         self.animations.retain(|_, anim| {
             let duration = match anim {
+                Animation::Open { .. } => OPEN_ANIMATION_DURATION,
                 Animation::Tiled { .. } => ANIMATION_DURATION,
                 Animation::Shake { .. } => SHAKE_ANIMATION_DURATION,
                 _ => MINIMIZE_ANIMATION_DURATION,

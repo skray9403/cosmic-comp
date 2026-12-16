@@ -1,0 +1,93 @@
+name: Build cosmic-comp (Fedora)
+
+on:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-fedora:
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:latest
+
+    steps:
+      - name: Install Fedora build dependencies
+        run: |
+          dnf install -y             git gcc gcc-c++ pkgconf-pkg-config lld curl tar gzip             clang-devel dbus-devel glib2-devel libglvnd-devel             libinput-devel libseat-devel libxkbcommon-devel             libdisplay-info-devel mesa-libEGL-devel mesa-libgbm-devel             pipewire-devel wayland-devel systemd-devel pixman-devel
+
+      - name: Install latest stable Rust via rustup
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain stable --profile minimal
+          echo "$HOME/.cargo/bin" >> $GITHUB_PATH
+          "$HOME/.cargo/bin/rustc" --version
+          "$HOME/.cargo/bin/cargo" --version
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Cache Cargo registry and target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: fedora-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            fedora-cargo-
+
+      - name: Build cosmic-comp (release)
+        run: cargo build --release
+
+      - name: Package installable archive
+        run: |
+          mkdir -p dist/cosmic-comp-animated
+          cp target/release/cosmic-comp dist/cosmic-comp-animated/
+          cat << 'SCRIPT' > dist/cosmic-comp-animated/install.sh
+          #!/usr/bin/env bash
+          set -euo pipefail
+          DIR="$(cd "$(dirname "$0")" && pwd)"
+          sudo install -m 755 "$DIR/cosmic-comp" /usr/local/bin/cosmic-comp
+          echo "Installed animated cosmic-comp to /usr/local/bin/cosmic-comp"
+          echo "Log out and log back in to use it."
+          echo "Tip: Test nested first by running: $DIR/cosmic-comp"
+          SCRIPT
+          cat << 'SCRIPT' > dist/cosmic-comp-animated/uninstall.sh
+          #!/usr/bin/env bash
+          set -euo pipefail
+          sudo rm -f /usr/local/bin/cosmic-comp
+          echo "Removed /usr/local/bin/cosmic-comp. Log out and back in to use stock Fedora cosmic-comp."
+          SCRIPT
+          chmod +x dist/cosmic-comp-animated/install.sh dist/cosmic-comp-animated/uninstall.sh
+          tar -czf cosmic-comp-animated-fedora-x86_64.tar.gz -C dist cosmic-comp-animated
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cosmic-comp-animated-fedora-x86_64
+          path: cosmic-comp-animated-fedora-x86_64.tar.gz
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: fedora-animated-latest
+          name: COSMIC Comp Animated (Fedora x86_64)
+          body: |
+            Custom `cosmic-comp` build for Fedora with GNOME-style animations:
+            - Smooth window open animation (fade-in + 92% -> 100% scale + subtle rise, 220ms `EaseOutCubic`)
+            - Smoother `EaseOutCubic` curves for minimize, unminimize, maximize/unmaximize, and snap transitions
+            - Smooth 240ms overview/workspace transitions
+
+            ### Install on Fedora COSMIC Spin
+            ```bash
+            tar -xzf cosmic-comp-animated-fedora-x86_64.tar.gz
+            cd cosmic-comp-animated
+            ./install.sh
+            ```
+            To revert to stock Fedora `cosmic-comp`, run `./uninstall.sh` (or `sudo rm /usr/local/bin/cosmic-comp` from a TTY).
+          files: cosmic-comp-animated-fedora-x86_64.tar.gz
+          make_latest: true
