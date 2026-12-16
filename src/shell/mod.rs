@@ -125,7 +125,7 @@ use self::{
     },
 };
 
-const ANIMATION_DURATION: Duration = Duration::from_millis(240);
+const ANIMATION_DURATION: Duration = Duration::from_millis(340);
 const GESTURE_MAX_LENGTH: f64 = 150.0;
 const GESTURE_POSITION_THRESHOLD: f64 = 0.5;
 const GESTURE_VELOCITY_THRESHOLD: f64 = 0.02;

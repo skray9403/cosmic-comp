@@ -52,9 +52,9 @@ use crate::{
 mod grabs;
 pub use self::grabs::*;
 
-pub const ANIMATION_DURATION: Duration = Duration::from_millis(220);
-pub const OPEN_ANIMATION_DURATION: Duration = Duration::from_millis(220);
-pub const MINIMIZE_ANIMATION_DURATION: Duration = Duration::from_millis(260);
+pub const ANIMATION_DURATION: Duration = Duration::from_millis(320);
+pub const OPEN_ANIMATION_DURATION: Duration = Duration::from_millis(350);
+pub const MINIMIZE_ANIMATION_DURATION: Duration = Duration::from_millis(340);
 const SHAKE_ANIMATION_DURATION: Duration = Duration::from_millis(320);
 const SHAKE_AMPLITUDE: f32 = 10.0;
 
@@ -686,10 +686,10 @@ impl FloatingLayout {
             );
         } else if win_geo.size.w > 0 && win_geo.size.h > 0 {
             let target_geometry = Rectangle::new(position, win_geo.size);
-            let start_w = ((win_geo.size.w as f32 * 0.92).round() as i32).max(1);
-            let start_h = ((win_geo.size.h as f32 * 0.92).round() as i32).max(1);
+            let start_w = ((win_geo.size.w as f32 * 0.78).round() as i32).max(1);
+            let start_h = ((win_geo.size.h as f32 * 0.78).round() as i32).max(1);
             let start_x = position.x + (win_geo.size.w - start_w) / 2;
-            let start_y = position.y + (win_geo.size.h - start_h) / 2 + 8;
+            let start_y = position.y + (win_geo.size.h - start_h) / 2 + 36;
             let previous_geometry = Rectangle::new(
                 Point::<i32, Local>::from((start_x, start_y)),
                 Size::<i32, Local>::from((start_w, start_h)),
@@ -702,6 +702,7 @@ impl FloatingLayout {
                     target_geometry,
                 },
             );
+            self.dirty.store(true, Ordering::SeqCst);
         }
         self.space.map_element(mapped, position.as_logical(), false);
         self.space.refresh();
